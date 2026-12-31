@@ -3,6 +3,8 @@ const TYPES={top:"Top",bottom:"Bottom",full:"Full outfit",layer:"Layer",footwear
 const COLORS={black:"#181818",white:"#f4f4f4",grey:"#888c92",navy:"#1f2a52",blue:"#2f62b5","light blue":"#9cc0e8",olive:"#6b6b35",green:"#2e8050",red:"#c22f2f",maroon:"#6e1f2e",pink:"#e58fb0",purple:"#6d479c",yellow:"#ecd13d",mustard:"#c4951f",orange:"#dd7427",brown:"#6b4630",beige:"#cdb592",cream:"#efe6c9",multicolour:null};
 const PATTERNS=["solid","striped","checked","printed","embroidered","textured"];
 const OCC=["duty","casual","formal","festive","sport"];
+const PTAGS=["daily","duty","casual","formal","festive","date","evening","sport"];
+const PSTATUS={available:"On the rack",packed:"Packed",removed:"Removed"};
 const WARMTH=["light","medium","warm"];
 const STATUS={available:"Clean",worn:"Worn once",laundry:"In laundry",packed:"Packed",removed:"Removed"};
 const COLLS=["items","looks","trips","notes","log"];
@@ -11,7 +13,7 @@ const WARMSET=["red","maroon","pink","orange","yellow","mustard"],COOLSET=["blue
 
 const S={items:{},looks:{},trips:{},notes:{},log:{}};
 let real=null,demo=false,db=null,assets=null,sample=null,downloads=null,imgLimits=null;
-let tab="today",today={occ:"casual",weather:"mild",skip:0},doorsOpen=false,lf="all",busy="";
+let cf="",pf="",tab="today",today={occ:"casual",weather:"mild",skip:0},doorsOpen=false,lf="all",busy="";
 
 const $=id=>document.getElementById(id);
 function h(tag,attrs,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k.startsWith("on"))e[k]=v;else if(k==="class")e.className=v;else if(k in e&&typeof v!=="string")e[k]=v;else e.setAttribute(k,v)}for(const c of kids.flat(Infinity)){if(c==null||c===false)continue;e.append(c.nodeType?c:String(c))}return e}
@@ -20,7 +22,9 @@ const sel=(id,opts,val,onchange)=>{const s=h("select",{id,onchange},opts.map(o=>
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const ymd=(d=new Date())=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const list=c=>Object.entries(S[c]).map(([id,v])=>({...v,id}));
-const owned=()=>list("items").filter(i=>i.status!=="removed");
+const perfume=i=>i.type==="perfume";
+const owned=()=>list("items").filter(i=>i.status!=="removed"&&!perfume(i));
+const tagsOf=i=>[...(i.occasions||[]),...(i.tags||[])];
 const usable=i=>i&&(i.status==="available"||i.status==="worn");
 let toastT;function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,3800)}
 
@@ -86,6 +90,22 @@ async function ai(label,fn){if(!sample){toast("AI is not available in this view.
 const validIds=a=>Array.isArray(a)?[...new Set(a.filter(id=>S.items[id]&&S.items[id].status!=="removed"))]:[];
 const note=(kind,title,text)=>put("notes",uid(),{kind,title,text,created:ymd()});
 
+/* ---------- tags ---------- */
+const presets=p=>p?PTAGS:OCC;
+const customTags=p=>[...new Set(list("items").filter(i=>perfume(i)===p).flatMap(i=>i.tags||[]))].sort();
+/* filter chips show only tags that something here actually has */
+function chips(its,cur,pick){const used=new Set(its.flatMap(tagsOf));if(!used.size)return null;
+  const all=[...new Set([...PTAGS,...OCC,...[...used].sort()])].filter(t=>used.has(t));
+  return h("div",{class:"row filters",role:"group","aria-label":"Show by tag"},["",...all].map(t=>btn(t||"All",()=>pick(t),cur===t?"on":"",{"aria-pressed":String(cur===t)})))}
+function tagFields(d,key,p){d.occasions=d.occasions||[];d.tags=d.tags||[];
+  const box=(t,arr)=>h("label",{class:"row"},h("input",{type:"checkbox",id:key+"-"+t,checked:d[arr].includes(t),onchange:e=>{d[arr]=e.target.checked?[...d[arr],t]:d[arr].filter(x=>x!==t)}}),t);
+  return[h("div",{class:"wide row"},h("span",{class:"mut"},p?"Occasions":"Good for"),presets(p).map(t=>box(t,"occasions"))),
+    h("div",{class:"wide row"},h("span",{class:"mut"},"Your tags"),[...new Set([...customTags(p),...d.tags])].map(t=>box(t,"tags")),
+      h("input",{id:key+"-new",value:d.newTags||"",placeholder:p?"New tags, like summer, woody":"New tags, like linen, gift","aria-label":"New tags, separated by commas",oninput:e=>d.newTags=e.target.value}))]}
+function cleanTags(d){const{newTags,...out}=d;const typed=String(newTags||"").split(",").map(t=>t.trim().toLowerCase()).filter(Boolean),p=perfume(d);
+  out.occasions=[...new Set([...(d.occasions||[]),...typed.filter(t=>presets(p).includes(t))])];
+  out.tags=[...new Set([...(d.tags||[]),...typed.filter(t=>!presets(p).includes(t))])];return out}
+
 /* ---------- views ---------- */
 function empty(){return h("div",null,h("div",{class:"rail",style:"--h:96px","aria-hidden":"true"},[1,2,3].map(()=>h("span",{class:"piece"},h("span",{class:"hang",style:"height:60px"},svg(HANGER))))),h("div",{class:"card"},h("h2",null,"Your rail is empty"),h("div",{class:"mut"},"Add your clean clothing images, one or many at a time. 15 to 20 pieces is enough to start getting combinations."),h("div",{class:"row"},btn("Add clothes",()=>addDialog(),"pri"),btn("See it with sample clothes",startDemo))))}
 function vToday(){const its=owned();if(!its.length)return[empty()];
@@ -110,19 +130,37 @@ function vWardrobe(){
     onclick:()=>{if(!moved&&!doorsOpen)finish(true);moved=false}});
   robe.append(h("div",{class:"door l"},h("i"),h("i"),knob("l",-1)),h("div",{class:"door r"},h("i"),h("i"),knob("r",1)),h("span",{class:"tag hint"},"Slide a knob to open"));
   return[robe]}
-function wardrobeInside(){const all=list("items").sort((a,b)=>a.color.localeCompare(b.color)||a.name.localeCompare(b.name));if(!all.length)return empty();
-  const home=all.filter(usable),at=s=>all.filter(i=>i.status===s),lau=at("laundry"),worn=at("worn"),packed=at("packed"),gone=at("removed");
-  const part=(title,types,cls,extra)=>{const its=types.flatMap(t=>home.filter(i=>i.type===t));return its.length||extra?[h("div",{class:"sect"},h("h2",null,title),extra),its.length?h("div",{class:cls},its.map(piece)):h("p",{class:"mut"},"Nothing hanging here right now.")]:null};
-  return[part("Shirts, tops and layers",["top","layer","full"],"rail",btn("Close the doors",()=>{doorsOpen=false;render();scrollTo(0,0)})),part("Trousers",["bottom"],"rail"),part("Shoes",["footwear"],"shelf"),part("Accessories",["accessory"],"shelf"),
+function wardrobeInside(){const all=list("items").filter(i=>!perfume(i)||i.status==="packed").sort((a,b)=>a.color.localeCompare(b.color)||a.name.localeCompare(b.name));if(!all.length)return empty();
+  const clothes=all.filter(i=>!perfume(i)&&i.status!=="removed");if(cf&&!clothes.some(i=>tagsOf(i).includes(cf)))cf="";
+  const home=all.filter(i=>usable(i)&&(!cf||tagsOf(i).includes(cf))),at=s=>all.filter(i=>i.status===s),lau=at("laundry"),worn=at("worn"),packed=at("packed"),gone=at("removed");
+  const part=(title,types,cls,extra)=>{const its=types.flatMap(t=>home.filter(i=>i.type===t));return its.length||extra?[h("div",{class:"sect"},h("h2",null,title),extra),its.length?h("div",{class:cls},its.map(piece)):h("p",{class:"mut"},cf?"Nothing tagged “"+cf+"” here.":"Nothing hanging here right now.")]:null};
+  return[chips(clothes,cf,t=>{cf=t;render()}),part("Shirts, tops and layers",["top","layer","full"],"rail",btn("Close the doors",()=>{doorsOpen=false;render();scrollTo(0,0)})),part("Trousers",["bottom"],"rail"),part("Shoes",["footwear"],"shelf"),part("Accessories",["accessory"],"shelf"),
     h("div",{class:"basket"},lau.length?h("div",{class:"heap"},lau.slice(0,9).map(i=>h("button",{type:"button",class:"piece",tabindex:"-1","aria-hidden":"true",onclick:()=>pieceDialog(i.id)},pic(i)))):null,
       h("div",{class:"weave"},h("div",{class:"panel"},h("h2",null,"Laundry basket"),lau.length?h("div",{class:"chips"},lau.map(i=>btn(i.name,()=>pieceDialog(i.id)))):h("div",{class:"mut"},"Empty. Everything is clean or being worn."),
         lau.length||worn.length?h("div",{class:"row"},lau.length?btn("Laundry done ("+lau.length+")",()=>lau.forEach(i=>patch(i.id,{status:"available"})),"pri"):null,worn.length?btn("Add "+worn.length+" worn to basket",()=>worn.forEach(i=>patch(i.id,{status:"laundry"}))):null):null))),
     packed.length?h("div",{class:"case"},h("div",{class:"panel"},h("h2",null,"In the suitcase"),h("div",{class:"chips"},packed.map(i=>btn(i.name,()=>pieceDialog(i.id)))),h("div",{class:"row"},btn("Unpack everything",()=>packed.forEach(i=>patch(i.id,{status:"available"})),"pri")))):null,
     gone.length?h("details",{class:"box",open:boxOpen,ontoggle:e=>boxOpen=e.target.open},h("summary",null,"Removed clothes ("+gone.length+")"),h("div",{class:"shelf",style:"margin-top:8px"},gone.map(piece))):null]}
 let boxOpen=false;
-function deleteForever(i){confirmBox("Delete “"+i.name+"” and its photo? Saved looks that use it are deleted too. This cannot be undone.","Delete forever",()=>{list("looks").filter(l=>l.items.includes(i.id)).forEach(l=>drop("looks",l.id));if(i.photo&&assets&&!demo)assets.delete(i.photo).catch(()=>{});drop("items",i.id)})}
+let pboxOpen=false;
+function bottle(i){return h("button",{type:"button",class:"piece",id:"pc-"+i.id,"aria-label":i.name+", "+PSTATUS[i.status],onclick:()=>perfumeDialog(i.id)},pic(i),h("span",{class:"name"},i.name))}
+function vPerfume(){const all=list("items").filter(perfume).sort((a,b)=>a.name.localeCompare(b.name));
+  const mine=all.filter(i=>i.status!=="removed");if(pf&&!mine.some(i=>tagsOf(i).includes(pf)))pf="";
+  const home=all.filter(i=>i.status==="available"&&(!pf||tagsOf(i).includes(pf))),packed=all.filter(i=>i.status==="packed"),gone=all.filter(i=>i.status==="removed");
+  const rack=h("div",{class:"cabinet"},h("div",{class:"rack"},home.length?home.map(bottle):[1,2,3].map(()=>h("span",{class:"piece","aria-hidden":"true"}))));
+  return[h("div",{class:"sect"},h("h2",null,"Perfume rack"),btn("Add perfume",()=>addDialog(true),"pri")),chips(mine,pf,t=>{pf=t;render()}),rack,
+    !mine.length?h("div",{class:"card",style:"margin-top:16px"},h("div",null,"No bottles yet. Add your perfume photos; transparent PNGs look best on the rack."),demo?null:h("div",{class:"row"},btn("See it with samples",()=>{startDemo();tab="perfume";render()}))):null,
+    mine.length&&!home.length?h("p",{class:"mut"},"Every bottle is packed."):null,
+    packed.length?h("div",{class:"case"},h("div",{class:"panel"},h("h2",null,"In the suitcase"),h("div",{class:"chips"},packed.map(i=>btn(i.name,()=>perfumeDialog(i.id)))))):null,
+    gone.length?h("details",{class:"box",open:pboxOpen,ontoggle:e=>pboxOpen=e.target.open},h("summary",null,"Removed perfumes ("+gone.length+")"),h("div",{class:"rack",style:"margin-top:8px"},gone.map(bottle))):null]}
+function perfumeDialog(id){if(!S.items[id])return;const i={...S.items[id],id};
+  show(h("h2",null,i.name),h("div",{class:"big"},pic(i)),i.brand?h("div",null,i.brand):null,h("div",{class:"mut"},tagsOf(i).length?"Tags: "+tagsOf(i).join(", "):"No tags yet, tap Edit to add some"),
+    i.status==="removed"?h("div",{class:"row statuses"},btn("Put back on the rack",()=>{close();patch(id,{status:"available"})},"pri"),btn("Delete forever",()=>deleteForever(i),"danger"))
+    :[h("div",{class:"row statuses"},["available","packed"].map(k=>btn(PSTATUS[k],()=>{close();patch(id,{status:k})},i.status===k?"on":"",{"aria-pressed":String(i.status===k)}))),
+      h("div",{class:"row"},btn("Edit",()=>editDialog(id)),btn("Remove",()=>{close();patch(id,{status:"removed"});toast("Removed. It is under Removed perfumes if you want it back.")},"danger"))],
+    h("div",{class:"row",style:"margin-top:12px"},btn("Close",close)))}
+function deleteForever(i){confirmBox("Delete “"+i.name+"” and its photo?"+(perfume(i)?"":" Saved looks that use it are deleted too.")+" This cannot be undone.","Delete forever",()=>{list("looks").filter(l=>l.items.includes(i.id)).forEach(l=>drop("looks",l.id));if(i.photo&&assets&&!demo)assets.delete(i.photo).catch(()=>{});drop("items",i.id)})}
 function pieceDialog(id){const i={...S.items[id],id};if(!S.items[id])return;const gone=i.status==="removed";
-  show(h("h2",null,i.name),h("div",{class:"big"},pic(i)),h("div",null,TYPES[i.type]+" in "+i.color+(i.pattern!=="solid"?", "+i.pattern:"")+". Worn "+(i.wears||0)+(i.wears===1?" time":" times")+(i.lastWorn?", last on "+i.lastWorn:"")+"."),h("div",{class:"mut"},"Good for "+((i.occasions||[]).join(", ")||"nothing yet, tap Edit to choose")),
+  show(h("h2",null,i.name),h("div",{class:"big"},pic(i)),h("div",null,TYPES[i.type]+" in "+i.color+(i.pattern!=="solid"?", "+i.pattern:"")+". Worn "+(i.wears||0)+(i.wears===1?" time":" times")+(i.lastWorn?", last on "+i.lastWorn:"")+"."),h("div",{class:"mut"},tagsOf(i).length?"Tags: "+tagsOf(i).join(", "):"No tags yet, tap Edit to add some"),
     gone?h("div",{class:"row statuses"},btn("Put back in wardrobe",()=>{close();patch(id,{status:"available"})},"pri"),btn("Delete forever",()=>deleteForever(i),"danger"))
     :[h("div",{class:"row statuses"},Object.entries(STATUS).filter(([k])=>k!=="removed").map(([k,l])=>btn(l,()=>{close();patch(id,{status:k});toast(i.name+": "+l.toLowerCase())},i.status===k?"on":"",{"aria-pressed":String(i.status===k)}))),
       h("div",{class:"row"},btn("Edit",()=>editDialog(id)),btn("Remove",()=>{close();patch(id,{status:"removed"});toast("Removed. It is under Removed clothes if you want it back.")},"danger"))],
@@ -177,9 +215,10 @@ function vAdvice(){const its=owned();if(!its.length)return[empty()];
        btn(busy==="gap"?"Reviewing…":"AI wardrobe review",()=>ai("gap",async()=>{const r=await sample(RULES+"Review this wardrobe in plain text, under 200 words: strengths, missing pieces, and the next 3 purchases in priority order.\n"+catalogue(),{cache:false});note("gap","Wardrobe review "+ymd(),r.text)}),"",{disabled:!!busy}))),
    notes.length?h("div",{class:"sect"},h("h2",null,"Saved advice")):null,notes.map(n=>h("div",{class:"card note"},h("strong",null,n.title),h("div",{class:"text"},n.text),h("div",{class:"row"},h("span",{class:"mut"},n.created),btn("Delete",()=>drop("notes",n.id),"danger"))))]}
 
-const VIEWS={today:["Today",vToday],wardrobe:["Wardrobe",vWardrobe],looks:["Looks",vLooks],trip:["Trips",vTrip],advice:["Advice",vAdvice]};
+const VIEWS={today:["Today",vToday],wardrobe:["Wardrobe",vWardrobe],perfume:["Perfumes",vPerfume],looks:["Looks",vLooks],trip:["Trips",vTrip],advice:["Advice",vAdvice]};
 function render(){const a=document.activeElement,id=a&&a.id&&$("view").contains(a)?a.id:null,pos=id&&a.selectionStart;
   $("nav").replaceChildren(...Object.entries(VIEWS).map(([k,[l]])=>btn(l,()=>{if(k==="wardrobe"&&tab!==k)doorsOpen=false;tab=k;render();scrollTo(0,0)},tab===k?"on":"",{"aria-current":tab===k?"page":null})));
+  $("bAdd").textContent=tab==="perfume"?"Add perfume":"Add clothes";
   $("banner").replaceChildren(...(demo?[h("div",{class:"banner"},"Sample clothes. Nothing here is saved.",btn("Leave sample",stopDemo))]:[]));
   $("view").replaceChildren(...[VIEWS[tab][1]()].flat(5).filter(Boolean));
   const shut=$("view").querySelector(".robe.shut");if(shut)shut.style.height=Math.max(380,innerHeight-(shut.getBoundingClientRect().top+scrollY)-84)+"px";
@@ -193,11 +232,15 @@ function drawing(kind,hex){const S0='<linearGradient id="g"><stop stop-color="#0
   else if(kind==="tee")art=both("M74 10Q100 34 126 10L158 24 186 70 160 86 148 70 149 196Q100 204 51 196L52 70 40 86 14 70 42 24Z")+folds+line("M71 13Q100 41 129 13",2.2,"0004")+line("M20 66l24 15M180 66l-24 15",1);
   else if(kind==="blazer")art=both(body)+folds+'<path d="M80 10L100 92 120 10Q100 20 80 10Z" fill="#e9e4da"/><path d="M96 20h8l3 50-7 14-7-14Z" fill="#5c1f2a"/>'+both("M76 8L56 34 68 42 62 50 100 112 84 14ZM124 8L144 34 132 42 138 50 100 112 116 14Z")+line("M100 112V199M58 142h26M116 142h26M116 66h20",1.8,"0007")+'<circle cx="104" cy="124" r="3" fill="#2228"/><circle cx="104" cy="146" r="3" fill="#2228"/>';
   else if(kind==="trousers"){vb="0 0 130 204";art=both("M26 4H104L118 198H78L66 62 54 198H14Z")+line("M25 15H105M65 15V52",1.4)+line("M42 24L34 194M88 24L97 194",1.6,"0003")+line("M29 18q12 6 9 24M101 18q-12 6-9 24",1.3)+[36,58,72,94].map(x=>'<rect x="'+x+'" y="2" width="4" height="15" fill="'+hex+'" stroke="#0007" stroke-width=".8"/>').join("")}
+  else if(kind.startsWith("bottle")){vb="0 0 100 150";const shape={bottle1:"M18 52Q18 42 30 42H70Q82 42 82 52V142Q82 147 76 147H24Q18 147 18 142Z",bottle2:"M50 44C82 44 92 72 92 98C92 130 74 147 50 147S8 130 8 98C8 72 18 44 50 44Z",bottle3:"M32 40H68L76 60V147H24V60Z"}[kind];
+    art=both(shape)+'<path d="M41 28h18v16H41z" fill="#c9a24e" stroke="#0007"/><path d="M34 6h32v24H34z" fill="#2b1b12" stroke="#0008"/><path d="M32 84h36v30H32z" fill="#f4ead6" stroke="#0005"/>'+line("M39 95h22M43 103h14",1.6,"0008")+line("M27 62v70",3,"fff8")}
   else{vb="0 0 200 92";const boot=kind==="shoes";const one=boot?both("M12 36Q14 18 40 16L66 14Q78 34 104 44 138 50 142 66L142 72H12Z")+line("M66 14Q60 34 74 40L104 44M52 40l20-8M60 48l20-8",1.8,"0008")+'<path d="M10 71H143v7H46v6H10Z" fill="#23140c"/>':both("M12 26Q28 34 52 14L64 18Q84 42 122 48 142 52 142 68L12 70Z")+line("M64 24l-10 8M74 32l-10 8M85 39l-9 8M96 44l-7 8",2.6,"888")+line("M14 48Q40 58 56 70",2,"0004")+'<path d="M9 66H144q4 14-8 15H16q-9-1-7-15Z" fill="#fbfaf6" stroke="#0006"/>';art='<g transform="translate(50 0)">'+one+'</g><g transform="translate(2 8)">'+one+"</g>"}
   return"data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+vb+'" width="400" height="'+(400*vb.split(" ")[3]/vb.split(" ")[2]|0)+'">'+S0+art+"</svg>")}
 function startDemo(){real={};COLLS.forEach(c=>{real[c]=S[c];S[c]={}});demo=true;
   [["White shirt","top","white",["duty","formal","casual"]],["Olive tee","top","olive",["casual"]],["Maroon shirt","top","maroon",["casual","festive","formal"]],["Light blue shirt","top","light blue",["duty","formal"]],["Navy trousers","bottom","navy",["duty","formal","casual"]],["Beige chinos","bottom","beige",["duty","casual","festive"]],["Black jeans","bottom","black",["casual"],"laundry"],["Grey blazer","layer","grey",["formal","festive"]],["White sneakers","footwear","white",["casual","sport","duty"]],["Brown shoes","footwear","brown",["formal","duty","festive"]]]
   .forEach(([name,type,color,occasions,status],n)=>S.items["d"+n]={name,type,color,occasions,pattern:"solid",warmth:type==="layer"?"warm":"medium",status:status||"available",wears:0,demoSrc:drawing(name.includes("tee")?"tee":name.includes("sneakers")?"sneakers":({top:"shirt",bottom:"trousers",layer:"blazer",footwear:"shoes"})[type],COLORS[color])});
+  [["Citrus morning","#d99a2b",["daily","duty","casual"],"bottle1"],["Night oud","#5a2a1c",["evening","festive","formal"],"bottle2"],["Sea breeze","#3d7f96",["casual","sport"],"bottle3"],["Soft amber","#a8522a",["date","evening"],"bottle2"]]
+  .forEach(([name,hex,occasions,k],n)=>S.items["s"+n]={name,type:"perfume",occasions,tags:[],status:"available",wears:0,demoSrc:drawing(k,hex)});
   tab="today";render()}
 function stopDemo(){demo=false;COLLS.forEach(c=>S[c]=real[c]);real=null;openTrip=null;render()}
 
@@ -206,13 +249,14 @@ function show(...kids){const d=$("dlg");d.replaceChildren(...kids.flat().filter(
 const close=()=>$("dlg").close();
 function confirmBox(msg,ok,fn){show(h("p",null,msg),h("div",{class:"row"},btn(ok,()=>{close();fn()},"danger"),btn("Cancel",close)))}
 function fields(d,key){const f=(l,n,w)=>h("label",{class:w?"wide":""},l,n);const set=k=>e=>d[k]=e.target.value;
+  if(perfume(d))return h("div",{class:"fields"},f("Name",h("input",{id:key+"n",value:d.name,oninput:set("name")}),true),f("Brand (optional)",h("input",{id:key+"b",value:d.brand||"",oninput:set("brand")}),true),tagFields(d,key,true));
   return h("div",{class:"fields"},f("Name",h("input",{id:key+"n",value:d.name,oninput:set("name")}),true),
     f("Type",sel(key+"t",Object.entries(TYPES),d.type,set("type"))),f("Main colour",sel(key+"c",Object.keys(COLORS),d.color,set("color"))),
     f("Pattern",sel(key+"p",PATTERNS,d.pattern,set("pattern"))),f("Warmth",sel(key+"w",WARMTH,d.warmth,set("warmth"))),
-    h("div",{class:"wide row"},h("span",{class:"mut"},"Good for"),OCC.map(o=>h("label",{class:"row"},h("input",{type:"checkbox",id:key+o,checked:d.occasions.includes(o),onchange:e=>{d.occasions=e.target.checked?[...d.occasions,o]:d.occasions.filter(x=>x!==o)}}),o))))}
-function editDialog(id){const d={...S.items[id],occasions:[...(S.items[id].occasions||[])]};let file=null;
-  show(h("h2",null,"Edit piece"),fields(d,"e"),h("label",{class:"mut"},"Replace photo",h("input",{type:"file",id:"ef",accept:"image/*",onchange:e=>file=e.target.files[0]})),
-    h("div",{class:"row",style:"margin-top:10px"},btn("Save changes",async e=>{e.target.disabled=true;if(file&&assets&&!demo){try{const s=await shrink(file);const up=await assets.upload(s.blob);const old=d.photo;d.photo=up.id;if(old)assets.delete(old).catch(()=>{})}catch(x){toast("The new photo could not be uploaded.")}}put("items",id,d);close()},"pri"),btn("Cancel",close)))}
+    tagFields(d,key,false))}
+function editDialog(id){const d={...S.items[id],occasions:[...(S.items[id].occasions||[])],tags:[...(S.items[id].tags||[])]};let file=null;
+  show(h("h2",null,perfume(d)?"Edit perfume":"Edit piece"),fields(d,"e"),h("label",{class:"mut"},"Replace photo",h("input",{type:"file",id:"ef",accept:"image/*",onchange:e=>file=e.target.files[0]})),
+    h("div",{class:"row",style:"margin-top:10px"},btn("Save changes",async e=>{e.target.disabled=true;if(file&&assets&&!demo){try{const s=await shrink(file);const up=await assets.upload(s.blob);const old=d.photo;d.photo=up.id;if(old)assets.delete(old).catch(()=>{})}catch(x){toast("The new photo could not be uploaded.")}}put("items",id,cleanTags(d));close()},"pri"),btn("Cancel",close)))}
 
 function load(url){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=url})}
 /* downscale, keep transparency, guess the main colour */
@@ -223,16 +267,16 @@ async function shrink(file){const url=URL.createObjectURL(file);try{const im=awa
     for(let i=0;i<px.length;i+=4){if(px[i+3]<200)continue;if(bg[3]>200&&Math.abs(px[i]-bg[0])+Math.abs(px[i+1]-bg[1])+Math.abs(px[i+2]-bg[2])<30)continue;let best,bd=1e9;for(const[n,hex]of Object.entries(COLORS)){if(!hex)continue;const v=parseInt(hex.slice(1),16);const d=2*(px[i]-(v>>16))**2+4*(px[i+1]-(v>>8&255))**2+3*(px[i+2]-(v&255))**2;if(d<bd){bd=d;best=n}}votes[best]=(votes[best]||0)+1}
     const color=Object.entries(votes).sort((a,b)=>b[1]-a[1])[0]?.[0]||"white";return{blob,color}}finally{URL.revokeObjectURL(url)}}
 
-function addDialog(){if(demo)stopDemo();if(!db||!assets){toast("Storage is not ready in this view. Open the app from your Claude account while online.");return}
+function addDialog(p){p=p===true;if(demo)stopDemo();if(!db||!assets){toast("Storage is not ready in this view. Open the app from your Claude account while online.");return}
   let drafts=[];
-  const draw=(msg)=>show(h("h2",null,"Add clothes"),
-    h("label",{class:"mut"},"Choose clean images (transparent PNG works best). You can pick several.",h("input",{type:"file",id:"af",accept:"image/*",multiple:true,onchange:async e=>{const fs=[...e.target.files];draw("Reading "+fs.length+" images…");for(const f of fs){try{const s=await shrink(f);drafts.push({blob:s.blob,preview:URL.createObjectURL(s.blob),name:f.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," "),type:"top",color:s.color,pattern:"solid",warmth:"medium",occasions:["casual"]})}catch(x){toast("Could not read "+f.name+". Use PNG, JPG or WebP.")}}draw()}})),
+  const draw=(msg)=>show(h("h2",null,p?"Add perfume":"Add clothes"),
+    h("label",{class:"mut"},"Choose clean images (transparent PNG works best). You can pick several.",h("input",{type:"file",id:"af",accept:"image/*",multiple:true,onchange:async e=>{const fs=[...e.target.files];draw("Reading "+fs.length+" images…");for(const f of fs){try{const s=await shrink(f);drafts.push({blob:s.blob,preview:URL.createObjectURL(s.blob),name:f.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," "),...(p?{type:"perfume",brand:"",occasions:[],tags:[]}:{type:"top",color:s.color,pattern:"solid",warmth:"medium",occasions:["casual"],tags:[]})})}catch(x){toast("Could not read "+f.name+". Use PNG, JPG or WebP.")}}draw()}})),
     msg?h("p",null,msg):null,
     drafts.map((d,n)=>h("div",{class:"card",style:"margin-top:10px"},h("div",{class:"mini"},h("img",{src:d.preview,alt:""})),fields(d,"a"+n),btn("Leave this one out",()=>{drafts.splice(n,1);draw()},"danger"))),
     h("div",{class:"row",style:"margin-top:12px"},
-      drafts.length&&imgLimits?btn("Fill details with AI",async()=>{if(!sample)return;const per=Math.max(1,Math.min(4,imgLimits.maxCount||1));try{for(let s=0;s<drafts.length;s+=per){const batch=drafts.slice(s,s+per);draw("AI is looking at "+(s+1)+" to "+(s+batch.length)+" of "+drafts.length+"…");const r=await sample.json("There are "+batch.length+" images, each one clothing item, in order. Reply with only a JSON array with one object per image: {\"name\":\"short, e.g. Navy chinos\",\"type\":one of "+Object.keys(TYPES).join("|")+",\"color\":one of "+Object.keys(COLORS).join("|")+",\"pattern\":one of "+PATTERNS.join("|")+",\"warmth\":one of "+WARMTH.join("|")+",\"occasions\":array from "+OCC.join("|")+" where duty means hospital work}",{images:batch.map(d=>d.blob),modelTier:"quick"});
+      drafts.length&&imgLimits&&!p?btn("Fill details with AI",async()=>{if(!sample)return;const per=Math.max(1,Math.min(4,imgLimits.maxCount||1));try{for(let s=0;s<drafts.length;s+=per){const batch=drafts.slice(s,s+per);draw("AI is looking at "+(s+1)+" to "+(s+batch.length)+" of "+drafts.length+"…");const r=await sample.json("There are "+batch.length+" images, each one clothing item, in order. Reply with only a JSON array with one object per image: {\"name\":\"short, e.g. Navy chinos\",\"type\":one of "+Object.keys(TYPES).join("|")+",\"color\":one of "+Object.keys(COLORS).join("|")+",\"pattern\":one of "+PATTERNS.join("|")+",\"warmth\":one of "+WARMTH.join("|")+",\"occasions\":array from "+OCC.join("|")+" where duty means hospital work}",{images:batch.map(d=>d.blob),modelTier:"quick"});
           batch.forEach((d,i)=>{const o=r[i];if(!o)return;if(o.name)d.name=String(o.name);if(TYPES[o.type])d.type=o.type;if(o.color in COLORS)d.color=o.color;if(PATTERNS.includes(o.pattern))d.pattern=o.pattern;if(WARMTH.includes(o.warmth))d.warmth=o.warmth;if(Array.isArray(o.occasions))d.occasions=o.occasions.filter(x=>OCC.includes(x))})}draw("Check the details, then save.")}catch(x){draw("AI could not fill these. Set the details yourself.")}}):null,
-      drafts.length?btn("Save "+drafts.length+" to wardrobe",async()=>{const todo=[...drafts];let done=0;for(const d of todo){draw("Saving "+(done+1)+" of "+todo.length+"…");try{const up=await assets.upload(d.blob);const{blob,preview,...rest}=d;await put("items",uid(),{...rest,name:d.name.trim()||"Unnamed piece",photo:up.id,status:"available",wears:0,added:ymd()});drafts.splice(drafts.indexOf(d),1);done++}catch(x){draw("Stopped after "+done+". The rest are still here, try saving again.");return}}close();toast(done+" added")},"pri"):null,
+      drafts.length?btn("Save "+drafts.length+(p?" to the rack":" to wardrobe"),async()=>{const todo=[...drafts];let done=0;for(const d of todo){draw("Saving "+(done+1)+" of "+todo.length+"…");try{const up=await assets.upload(d.blob);const{blob,preview,...rest}=d;await put("items",uid(),{...cleanTags(rest),name:d.name.trim()||(p?"Unnamed perfume":"Unnamed piece"),photo:up.id,status:"available",wears:0,added:ymd()});drafts.splice(drafts.indexOf(d),1);done++}catch(x){draw("Stopped after "+done+". The rest are still here, try saving again.");return}}close();toast(done+" added")},"pri"):null,
       btn("Close",close)));
   draw()}
 
@@ -250,7 +294,7 @@ function backupDialog(){if(demo)stopDemo();const msg=h("p",{class:"mut"});
 
 /* ---------- start ---------- */
 addEventListener("resize",()=>{if(tab==="wardrobe"&&!doorsOpen)render()});
-$("bAdd").onclick=addDialog;$("bBack").onclick=backupDialog;
+$("bAdd").onclick=()=>addDialog(tab==="perfume");$("bBack").onclick=backupDialog;
 (async()=>{const use=n=>window.claude?window.claude.use(n).catch(()=>null):Promise.resolve(null);
   const hot=window.claude?.hot;hot?.snapshot?.(()=>({tab,tripForm,question}));if(hot?.data){tab=hot.data.tab||tab;tripForm=hot.data.tripForm||tripForm;question=hot.data.question||""}
   db=await use("db");

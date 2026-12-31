@@ -65,6 +65,17 @@ input[type=file]{border-style:dashed;margin-top:4px}
 .blank{display:grid;place-items:center;width:70px;height:90px;margin:40px auto 0;background:#0002;border-radius:6px}
 .dot{position:absolute;right:4px;top:48px;z-index:2;background:var(--sheesham);color:#f8e3b4;font-size:12px;font-weight:600;border-radius:3px;padding:1px 6px}
 
+/* perfume cabinet: glass bottles standing on brass-edged boards */
+.cabinet{padding:10px 8px 14px;border-radius:6px;background:var(--dark) 0 0/420px;box-shadow:inset 0 1px 0 #ffffff40,0 10px 18px #2a160b99}
+.rack{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));grid-auto-rows:180px;background:linear-gradient(#0000 calc(100% - 22px),#fff0b8 calc(100% - 22px),var(--brass) calc(100% - 18px),#5d3420 calc(100% - 17px),#3b1e11 calc(100% - 7px),#0009 calc(100% - 7px),#0000) 0 0/100% 180px,linear-gradient(#0007,#0000 30%) 0 0/100% 180px,var(--light) 0 0/420px}
+.rack .piece{justify-content:flex-end;padding-bottom:3px}
+.rack img{width:84%;height:112px;object-fit:contain;object-position:50% 100%;filter:drop-shadow(3px 4px 3px #2a160b99);transition:transform .25s}
+.rack .piece:hover img{transform:translateY(-4px)}
+.rack .blank{height:100px;margin:0 auto}
+.rack .name{margin-top:5px;font-size:13px;-webkit-line-clamp:2;position:relative;z-index:1}
+.filters{margin:0 0 16px}.filters button{min-height:36px;padding:4px 12px;font-size:14px}
+.fields input[id$="-new"]{flex:1 1 100%}
+
 /* cane laundry basket, suitcase, storage box */
 .basket{margin-top:34px;position:relative}
 .basket .heap{display:flex;gap:0;padding:0 26px;height:92px;align-items:flex-end;overflow:hidden}
@@ -124,5 +135,5 @@ dialog::backdrop{background:#120904b8}dialog h2{margin-bottom:12px}
 .mini{width:120px;height:120px;background:var(--light) 0 0/420px;padding:8px}.mini img{width:100%;height:100%;object-fit:contain}
 .statuses{margin:12px 0}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:100px;background:var(--linen);border:1px solid #7a5a33;font-weight:600;padding:9px 16px;border-radius:4px;width:max-content;max-width:92vw;z-index:9;box-shadow:0 6px 18px #000a}
-@media(max-width:480px){header{padding:12px 14px 14px}header h1{font-size:22px}header button{padding:5px 11px;font-size:14px}main{padding:28px 26px 130px}.robe.shut{margin:0 -12px;padding:24px 12px}.rail,.shelf{margin:0 -12px;padding:0 4px;grid-template-columns:repeat(3,1fr)}}
+@media(max-width:480px){header{padding:12px 14px 14px}header h1{font-size:22px}header button{padding:5px 11px;font-size:14px}nav{gap:2px;padding-left:5px;padding-right:5px}nav button{font-size:12px}nav button::after{width:28px;margin-left:-14px}.rack{grid-template-columns:repeat(3,1fr)}main{padding:28px 26px 130px}.robe.shut{margin:0 -12px;padding:24px 12px}.rail,.shelf{margin:0 -12px;padding:0 4px;grid-template-columns:repeat(3,1fr)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
